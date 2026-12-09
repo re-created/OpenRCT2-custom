@@ -9,6 +9,7 @@
 
 #include "../interface/Theme.h"
 
+#include <algorithm>
 #include <openrct2-ui/interface/Objective.h>
 #include <openrct2-ui/interface/Widget.h>
 #include <openrct2-ui/interface/Window.h>
@@ -105,12 +106,55 @@ namespace OpenRCT2::Ui::Windows
         WIDX_SCENARIOLIST
     };
 
-    static constexpr StringId kScenarioOriginStringIds[] = {
-        STR_SCENARIO_CATEGORY_RCT1,        STR_SCENARIO_CATEGORY_RCT1_AA,    STR_SCENARIO_CATEGORY_RCT1_LL,
-        STR_SCENARIO_CATEGORY_RCT2,        STR_SCENARIO_CATEGORY_RCT2_WW,    STR_SCENARIO_CATEGORY_RCT2_TT,
-        STR_SCENARIO_CATEGORY_UCES,        STR_SCENARIO_CATEGORY_REAL_PARKS, STR_SCENARIO_CATEGORY_EXTRAS_PARKS,
-        STR_SCENARIO_CATEGORY_OTHER_PARKS,
+    // Tabs group scenarios by what the objective asks for rather than by source game,
+    // so similar missions can be picked regardless of which pack they came from.
+    enum class MissionTab : uint8_t
+    {
+        guests,
+        money,
+        food,
+        coasters,
+        bestRide,
+        sandbox,
+        completed,
+        count
     };
+
+    static constexpr StringId kMissionTabStringIds[] = {
+        STR_SCENARIO_TAB_GUESTS,    STR_SCENARIO_TAB_MONEY,   STR_SCENARIO_TAB_FOOD,      STR_SCENARIO_TAB_COASTERS,
+        STR_SCENARIO_TAB_BEST_RIDE, STR_SCENARIO_TAB_SANDBOX, STR_SCENARIO_TAB_COMPLETED,
+    };
+    static_assert(std::size(kMissionTabStringIds) == EnumValue(MissionTab::count));
+    static_assert(EnumValue(MissionTab::count) <= kNumTabs);
+
+    static MissionTab GetMissionTab(const ScenarioIndexEntry& scenario)
+    {
+        // A recorded highscore means the objective was met at least once.
+        if (scenario.Highscore != nullptr)
+            return MissionTab::completed;
+
+        using Scenario::ObjectiveType;
+        switch (scenario.ObjectiveType)
+        {
+            case ObjectiveType::guestsBy:
+            case ObjectiveType::guestsAndRating:
+                return MissionTab::guests;
+            case ObjectiveType::parkValueBy:
+            case ObjectiveType::repayLoanAndParkValue:
+            case ObjectiveType::monthlyRideIncome:
+                return MissionTab::money;
+            case ObjectiveType::monthlyFoodIncome:
+                return MissionTab::food;
+            case ObjectiveType::tenRollercoasters:
+            case ObjectiveType::tenRollercoastersLength:
+            case ObjectiveType::finishFiveRollercoasters:
+                return MissionTab::coasters;
+            case ObjectiveType::buildTheBest:
+                return MissionTab::bestRide;
+            default:
+                return MissionTab::sandbox;
+        }
+    }
 
     // clang-format off
     static constexpr auto _scenarioSelectWidgets = makeWidgets(
@@ -327,14 +371,14 @@ namespace OpenRCT2::Ui::Windows
             }
 
             // Text for each tab
-            for (uint32_t i = 0; i < std::size(kScenarioOriginStringIds); i++)
+            for (uint32_t i = 0; i < std::size(kMissionTabStringIds); i++)
             {
                 const Widget& widget = widgets[WIDX_TAB1 + i];
                 if (widget.isHidden())
                     continue;
 
                 auto ft = Formatter();
-                ft.Add<StringId>(kScenarioOriginStringIds[i]);
+                ft.Add<StringId>(kMissionTabStringIds[i]);
 
                 auto stringCoords = windowPos + ScreenCoordsXY{ widget.midX(), widget.midY() - 3 };
                 drawTextWrapped(
@@ -703,16 +747,25 @@ namespace OpenRCT2::Ui::Windows
                 Scenario::Category category;
                 ScenarioSource source;
             } currentHeading{};
+            // The repository is ordered by source game first, so one tab would otherwise repeat each
+            // difficulty heading once per pack. Stable sort keeps pack/index order within a difficulty.
+            std::vector<const ScenarioIndexEntry*> visibleScenarios;
             for (size_t i = 0; i < numScenarios; i++)
             {
                 const ScenarioIndexEntry* scenario = ScenarioRepositoryGetByIndex(i);
+                if (IsScenarioVisible(*scenario))
+                    visibleScenarios.push_back(scenario);
+            }
+            auto byDifficulty = [](const ScenarioIndexEntry* a, const ScenarioIndexEntry* b) {
+                return EnumValue(a->Category) < EnumValue(b->Category);
+            };
+            std::stable_sort(visibleScenarios.begin(), visibleScenarios.end(), byDifficulty);
 
-                if (!IsScenarioVisible(*scenario))
-                    continue;
-
+            for (const ScenarioIndexEntry* scenario : visibleScenarios)
+            {
                 // Category heading
                 StringId headingStringId = kStringIdNone;
-                if (selectedTab != EnumValue(ScenarioSource::real) && currentHeading.category != scenario->Category)
+                if (currentHeading.category != scenario->Category)
                 {
                     currentHeading.category = scenario->Category;
                     headingStringId = Scenario::kScenarioCategoryStringIds[currentHeading.raw];
@@ -791,7 +844,7 @@ namespace OpenRCT2::Ui::Windows
 
         bool IsScenarioVisible(const ScenarioIndexEntry& scenario) const
         {
-            if (static_cast<uint8_t>(scenario.SourceGame) != selectedTab)
+            if (EnumValue(GetMissionTab(scenario)) != selectedTab)
             {
                 return false;
             }
@@ -801,12 +854,8 @@ namespace OpenRCT2::Ui::Windows
 
         bool IsLockingEnabled() const
         {
-            if (!Config::Get().general.scenarioUnlockingEnabled)
-                return false;
-            if (selectedTab >= 6)
-                return false;
-
-            return true;
+            // Unlock order only makes sense within an original game's own list, which these tabs no longer follow.
+            return false;
         }
 
         void initTabs()
@@ -816,7 +865,7 @@ namespace OpenRCT2::Ui::Windows
             for (size_t i = 0; i < numScenarios; i++)
             {
                 const ScenarioIndexEntry* scenario = ScenarioRepositoryGetByIndex(i);
-                showPages |= 1 << static_cast<uint8_t>(scenario->SourceGame);
+                showPages |= 1 << EnumValue(GetMissionTab(*scenario));
             }
 
             if (showPages & (1 << Config::Get().interface.scenarioSelectLastTab))
