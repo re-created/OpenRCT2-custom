@@ -65,6 +65,9 @@ jobs:
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      # Forks do not copy upstream release tags, and `git describe` below fails without one.
+      - name: Fetch upstream tags
+        run: git fetch --tags https://github.com/OpenRCT2/OpenRCT2.git
       # We cannot use proudust/gh-describe, as it reports incorrect (too short) short-sha
       - name: Git describe
         id: ghd
