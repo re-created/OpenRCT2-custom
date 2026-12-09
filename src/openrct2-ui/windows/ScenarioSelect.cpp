@@ -110,6 +110,7 @@ namespace OpenRCT2::Ui::Windows
     // so similar missions can be picked regardless of which pack they came from.
     enum class MissionTab : uint8_t
     {
+        original,
         guests,
         money,
         food,
@@ -121,8 +122,8 @@ namespace OpenRCT2::Ui::Windows
     };
 
     static constexpr StringId kMissionTabStringIds[] = {
-        STR_SCENARIO_TAB_GUESTS,    STR_SCENARIO_TAB_MONEY,   STR_SCENARIO_TAB_FOOD,      STR_SCENARIO_TAB_COASTERS,
-        STR_SCENARIO_TAB_BEST_RIDE, STR_SCENARIO_TAB_SANDBOX, STR_SCENARIO_TAB_COMPLETED,
+        STR_SCENARIO_TAB_ORIGINAL, STR_SCENARIO_TAB_GUESTS,    STR_SCENARIO_TAB_MONEY,   STR_SCENARIO_TAB_FOOD,
+        STR_SCENARIO_TAB_COASTERS, STR_SCENARIO_TAB_BEST_RIDE, STR_SCENARIO_TAB_SANDBOX, STR_SCENARIO_TAB_COMPLETED,
     };
     static_assert(std::size(kMissionTabStringIds) == EnumValue(MissionTab::count));
     static_assert(EnumValue(MissionTab::count) <= kNumTabs);
@@ -132,6 +133,11 @@ namespace OpenRCT2::Ui::Windows
         // A recorded highscore means the objective was met at least once.
         if (scenario.Highscore != nullptr)
             return MissionTab::completed;
+
+        // Scenarios matched to a known source game are kept together in one tab instead of
+        // being spread across the objective tabs, which are meant for custom scenarios.
+        if (scenario.SourceGame != ScenarioSource::other)
+            return MissionTab::original;
 
         using Scenario::ObjectiveType;
         switch (scenario.ObjectiveType)

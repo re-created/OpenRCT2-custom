@@ -3889,3 +3889,4 @@ STR_7903    :Coaster Missions
 STR_7904    :Best Ride Missions
 STR_7905    :Sandbox
 STR_7906    :Completed
+STR_7907    :Original
