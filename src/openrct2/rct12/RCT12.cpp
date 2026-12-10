@@ -548,9 +548,15 @@ bool IsLikelyUTF8(std::string_view s)
     // RCT2 uses CP-1252 so some characters may be >= 128. However we don't expect any
     // characters that are reserved for formatting strings, so if those are found, assume
     // that the string is UTF-8.
-    for (auto c : s)
+    for (size_t i = 0; i < s.size(); i++)
     {
-        if (RCT12IsFormatChar(c))
+        // 0xFF starts an RCT2 double-byte character (e.g. Korean); its two payload bytes are a code point, not format codes.
+        if (static_cast<uint8_t>(s[i]) == 0xFF)
+        {
+            i += 2;
+            continue;
+        }
+        if (RCT12IsFormatChar(s[i]))
         {
             return true;
         }
