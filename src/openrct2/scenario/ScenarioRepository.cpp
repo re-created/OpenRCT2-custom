@@ -26,6 +26,7 @@
 #include "../platform/Platform.h"
 #include "../rct12/CSStringConverter.h"
 #include "../rct2/RCT2.h"
+#include "../world/ParkData.h"
 #include "ScenarioCategory.h"
 #include "ScenarioSources.h"
 
@@ -50,6 +51,19 @@ static int32_t ScenarioCategoryCompare(Scenario::Category categoryA, Scenario::C
     if (categoryA < categoryB)
         return -1;
     return 1;
+}
+
+ScenarioPriceMode GetScenarioPriceMode(uint64_t parkFlags)
+{
+    ParkFlags flags{};
+    flags.holder = parkFlags;
+    if (flags.has(ParkFlag::noMoney))
+        return ScenarioPriceMode::noMoney;
+    if (flags.has(ParkFlag::unlockAllPrices))
+        return ScenarioPriceMode::entryAndRides;
+    if (flags.has(ParkFlag::freeEntry))
+        return ScenarioPriceMode::ridesOnly;
+    return ScenarioPriceMode::entryOnly;
 }
 
 static int32_t ScenarioIndexEntryCompareByCategory(const ScenarioIndexEntry& entryA, const ScenarioIndexEntry& entryB)
@@ -121,7 +135,7 @@ class ScenarioFileIndex final : public FileIndex<ScenarioIndexEntry>
 {
 private:
     static constexpr uint32_t kMagicNumber = 0x58444953; // SIDX
-    static constexpr uint16_t kVersion = 9;
+    static constexpr uint16_t kVersion = 10;
     static constexpr auto kPattern = "*.sc4;*.sc6;*.sea;*.park";
 
 public:
@@ -170,6 +184,7 @@ protected:
         ds << item.ObjectiveArg1;
         ds << item.ObjectiveArg2;
         ds << item.ObjectiveArg3;
+        ds << item.PriceMode;
 
         ds << item.InternalName;
         ds << item.Name;

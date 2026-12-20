@@ -246,6 +246,18 @@ namespace OpenRCT2::RCT2
             dst->ObjectiveArg2 = _s6.Info.ObjectiveArg2;
             dst->ObjectiveArg3 = _s6.Info.ObjectiveArg3;
             dst->Highscore = nullptr;
+            {
+                // RCT2 scenario files keep `no money` in a different bit (see the park flag import below).
+                ParkFlags flags{};
+                flags.holder = _s6.ParkFlags;
+                if (_s6.Header.Type == S6_TYPE_SCENARIO)
+                {
+                    const bool noMoney = flags.has(ParkFlag::noMoneyScenario);
+                    flags.unset(ParkFlag::noMoneyScenario);
+                    flags.set(ParkFlag::noMoney, noMoney);
+                }
+                dst->PriceMode = GetScenarioPriceMode(flags.holder);
+            }
 
             if (String::isNullOrEmpty(_s6.Info.Name))
             {

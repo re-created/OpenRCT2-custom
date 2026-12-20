@@ -43,6 +43,18 @@ enum class ScenarioSource : uint8_t
     other
 };
 
+// How the park earns admission money. Missions play very differently when rides are free
+// (only the gate earns) versus when the gate is free (rides earn), so the select screen splits on it.
+enum class ScenarioPriceMode : uint8_t
+{
+    entryOnly,
+    ridesOnly,
+    entryAndRides,
+    noMoney,
+};
+
+ScenarioPriceMode GetScenarioPriceMode(uint64_t parkFlags);
+
 struct ScenarioIndexEntry
 {
     u8string Path;
@@ -60,6 +72,7 @@ struct ScenarioIndexEntry
     int64_t ObjectiveArg2;  // money or excitement
     uint16_t ObjectiveArg3; // guests or rideID or coasterLength
     ScenarioHighscoreEntry* Highscore = nullptr;
+    ScenarioPriceMode PriceMode = ScenarioPriceMode::entryOnly;
 
     u8string InternalName; // Untranslated name
     u8string Name;         // Translated name

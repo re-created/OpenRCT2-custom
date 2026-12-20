@@ -52,7 +52,7 @@ using namespace OpenRCT2::Drawing;
 namespace OpenRCT2::Ui::Windows
 {
     static constexpr int32_t kInitialNumUnlockedScenarios = 5;
-    static constexpr uint8_t kNumTabs = 10;
+    static constexpr uint8_t kNumTabs = 12;
     static constexpr uint8_t kPadding = 5;
     static constexpr int32_t kPreviewPaneWidthRegular = 180;
     static constexpr int32_t kPreviewPaneWidthScreenshots = 254;
@@ -61,7 +61,8 @@ namespace OpenRCT2::Ui::Windows
     static constexpr int32_t kTabsStart = kWidgetsStart;
     static constexpr int32_t kTabWidth = 92;
     static constexpr int32_t kTrueFontSize = 24;
-    static constexpr ScreenSize kWindowSize = { 734, 384 };
+    // Tall enough to stack all twelve tabs.
+    static constexpr ScreenSize kWindowSize = { 734, 430 };
     static constexpr StringId kWindowTitle = STR_SELECT_SCENARIO;
 
     enum class ListItemType : uint8_t
@@ -103,26 +104,39 @@ namespace OpenRCT2::Ui::Windows
         WIDX_TAB8,
         WIDX_TAB9,
         WIDX_TAB10,
+        WIDX_TAB11,
+        WIDX_TAB12,
         WIDX_SCENARIOLIST
     };
 
     // Tabs group scenarios by what the objective asks for rather than by source game,
     // so similar missions can be picked regardless of which pack they came from.
+    // Each mission type is further split by whether the gate or the rides earn the money,
+    // because the same objective needs a different park when rides are free.
     enum class MissionTab : uint8_t
     {
         guests,
+        guestsRideFees,
         money,
+        moneyRideFees,
         food,
+        foodRideFees,
         coasters,
+        coastersRideFees,
         bestRide,
+        bestRideRideFees,
         sandbox,
         completed,
         count
     };
 
     static constexpr StringId kMissionTabStringIds[] = {
-        STR_SCENARIO_TAB_GUESTS,    STR_SCENARIO_TAB_MONEY,   STR_SCENARIO_TAB_FOOD,      STR_SCENARIO_TAB_COASTERS,
-        STR_SCENARIO_TAB_BEST_RIDE, STR_SCENARIO_TAB_SANDBOX, STR_SCENARIO_TAB_COMPLETED,
+        STR_SCENARIO_TAB_GUESTS,    STR_SCENARIO_TAB_GUESTS_RIDE_FEES,
+        STR_SCENARIO_TAB_MONEY,     STR_SCENARIO_TAB_MONEY_RIDE_FEES,
+        STR_SCENARIO_TAB_FOOD,      STR_SCENARIO_TAB_FOOD_RIDE_FEES,
+        STR_SCENARIO_TAB_COASTERS,  STR_SCENARIO_TAB_COASTERS_RIDE_FEES,
+        STR_SCENARIO_TAB_BEST_RIDE, STR_SCENARIO_TAB_BEST_RIDE_RIDE_FEES,
+        STR_SCENARIO_TAB_SANDBOX,   STR_SCENARIO_TAB_COMPLETED,
     };
     static_assert(std::size(kMissionTabStringIds) == EnumValue(MissionTab::count));
     static_assert(EnumValue(MissionTab::count) <= kNumTabs);
@@ -133,24 +147,29 @@ namespace OpenRCT2::Ui::Windows
         if (scenario.Highscore != nullptr)
             return MissionTab::completed;
 
+        // Only parks that can charge solely at the gate go to the entry fee tabs.
+        // Parks that can charge rides (including those that may charge both) go to the ride fee tabs.
+        const bool rideFees = scenario.PriceMode != ScenarioPriceMode::entryOnly;
+        auto pick = [rideFees](MissionTab entryTab, MissionTab rideFeeTab) { return rideFees ? rideFeeTab : entryTab; };
+
         using Scenario::ObjectiveType;
         switch (scenario.ObjectiveType)
         {
             case ObjectiveType::guestsBy:
             case ObjectiveType::guestsAndRating:
-                return MissionTab::guests;
+                return pick(MissionTab::guests, MissionTab::guestsRideFees);
             case ObjectiveType::parkValueBy:
             case ObjectiveType::repayLoanAndParkValue:
             case ObjectiveType::monthlyRideIncome:
-                return MissionTab::money;
+                return pick(MissionTab::money, MissionTab::moneyRideFees);
             case ObjectiveType::monthlyFoodIncome:
-                return MissionTab::food;
+                return pick(MissionTab::food, MissionTab::foodRideFees);
             case ObjectiveType::tenRollercoasters:
             case ObjectiveType::tenRollercoastersLength:
             case ObjectiveType::finishFiveRollercoasters:
-                return MissionTab::coasters;
+                return pick(MissionTab::coasters, MissionTab::coastersRideFees);
             case ObjectiveType::buildTheBest:
-                return MissionTab::bestRide;
+                return pick(MissionTab::bestRide, MissionTab::bestRideRideFees);
             default:
                 return MissionTab::sandbox;
         }
@@ -159,7 +178,7 @@ namespace OpenRCT2::Ui::Windows
     // clang-format off
     static constexpr auto _scenarioSelectWidgets = makeWidgets(
         makeWindowShim(kWindowTitle, kWindowSize),
-        makeWidget({ kTabWidth + 1, kWidgetsStart }, { kWindowSize.width, 284 },      WidgetType::resize, WindowColour::secondary), // tab content panel
+        makeWidget({ kTabWidth + 1, kWidgetsStart }, { kWindowSize.width, kWindowSize.height - kWidgetsStart },      WidgetType::resize, WindowColour::secondary), // tab content panel
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 0) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 01
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 1) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 02
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 2) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 03
@@ -169,7 +188,9 @@ namespace OpenRCT2::Ui::Windows
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 6) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 07
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 7) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 08
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 8) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 09
-        Widgets::Tab({ 3, kTabsStart + (kTabHeight * 8) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 10
+        Widgets::Tab({ 3, kTabsStart + (kTabHeight * 9) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 10
+        Widgets::Tab({ 3, kTabsStart + (kTabHeight * 10) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 11
+        Widgets::Tab({ 3, kTabsStart + (kTabHeight * 11) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 12
         makeWidget({ kTabWidth + 3, kWidgetsStart + 1 }, { kWindowSize.width - kPreviewPaneWidthRegular, 362 }, WidgetType::scroll, WindowColour::secondary, SCROLL_VERTICAL    ) // level list
     );
     // clang-format on
@@ -221,9 +242,9 @@ namespace OpenRCT2::Ui::Windows
 
         void onMouseDown(WidgetIndex widgetIndex) override
         {
-            if (widgetIndex >= WIDX_TAB1 && widgetIndex <= WIDX_TAB10)
+            if (widgetIndex >= WIDX_TAB1 && widgetIndex <= WIDX_TAB12)
             {
-                selectedTab = widgetIndex - 4;
+                selectedTab = widgetIndex - WIDX_TAB1;
                 Config::Get().interface.scenarioSelectLastTab = selectedTab;
                 Config::Save();
 
@@ -686,8 +707,8 @@ namespace OpenRCT2::Ui::Windows
         {
             widgetSetPressedExclusive(
                 *this,
-                { WIDX_TAB1, WIDX_TAB2, WIDX_TAB3, WIDX_TAB4, WIDX_TAB5, WIDX_TAB6, WIDX_TAB7, WIDX_TAB8, WIDX_TAB9,
-                  WIDX_TAB10 },
+                { WIDX_TAB1, WIDX_TAB2, WIDX_TAB3, WIDX_TAB4, WIDX_TAB5, WIDX_TAB6, WIDX_TAB7, WIDX_TAB8, WIDX_TAB9, WIDX_TAB10,
+                  WIDX_TAB11, WIDX_TAB12 },
                 selectedTab + WIDX_TAB1);
         }
 

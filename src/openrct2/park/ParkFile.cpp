@@ -259,6 +259,23 @@ namespace OpenRCT2
 
                 entry.SourceGame = ScenarioSource::other;
             });
+
+            // The fee setup lives in the park chunk; read only up to the flags.
+            os.readWriteChunk(ParkFileChunkType::park, [&entry](OrcaStream::ChunkStream& cs) {
+                std::string parkName;
+                money64 cash{};
+                money64 bankLoan{};
+                money64 maxBankLoan{};
+                uint8_t bankLoanInterestRate{};
+                uint64_t parkFlags{};
+                cs.readWrite(parkName);
+                cs.readWrite(cash);
+                cs.readWrite(bankLoan);
+                cs.readWrite(maxBankLoan);
+                cs.readWrite(bankLoanInterestRate);
+                cs.readWrite(parkFlags);
+                entry.PriceMode = GetScenarioPriceMode(parkFlags);
+            });
             return entry;
         }
 

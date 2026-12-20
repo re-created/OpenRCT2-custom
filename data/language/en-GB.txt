@@ -3882,10 +3882,15 @@ STR_7096    :Default group for new players:
 STR_7097    :Open the research window to research more rides and scenery, set priorities and set funding.
 STR_7098    :Set priorities for research & development
 STR_7099    :Set funding for research & development
-STR_7900    :Guest Missions
-STR_7901    :Money Missions
-STR_7902    :Food Missions
-STR_7903    :Coaster Missions
-STR_7904    :Best Ride Missions
+STR_7900    :Guests (Entry Fee)
+STR_7901    :Money (Entry Fee)
+STR_7902    :Food (Entry Fee)
+STR_7903    :Coasters (Entry Fee)
+STR_7904    :Best Ride (Entry Fee)
 STR_7905    :Sandbox
 STR_7906    :Completed
+STR_7907    :Guests (Ride Fees)
+STR_7908    :Money (Ride Fees)
+STR_7909    :Food (Ride Fees)
+STR_7910    :Coasters (Ride Fees)
+STR_7911    :Best Ride (Ride Fees)

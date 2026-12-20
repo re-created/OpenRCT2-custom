@@ -240,6 +240,14 @@ namespace OpenRCT2::RCT1
             dst->SourceIndex = desc.index;
             dst->ScenarioId = desc.id;
 
+            // Same rule the importer uses when converting RCT1 park flags into OpenRCT2 ones.
+            if (_s4.parkFlags.has(ParkFlag::noMoney))
+                dst->PriceMode = ScenarioPriceMode::noMoney;
+            else if (_s4.parkFlags.has(ParkFlag::parkEntryLockedAtFree))
+                dst->PriceMode = ScenarioPriceMode::ridesOnly;
+            else
+                dst->PriceMode = ScenarioPriceMode::entryAndRides;
+
             dst->ObjectiveType = _s4.ScenarioObjectiveType;
             dst->ObjectiveArg1 = _s4.ScenarioObjectiveYears;
             // RCT1 used another way of calculating park value.
