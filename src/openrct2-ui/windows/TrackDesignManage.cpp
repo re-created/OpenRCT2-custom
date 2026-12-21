@@ -11,6 +11,10 @@
 #include <openrct2-ui/interface/Window.h>
 #include <openrct2-ui/windows/Windows.h>
 #include <openrct2/Context.h>
+#include <openrct2/PlatformEnvironment.h>
+#include <openrct2/core/File.h>
+#include <openrct2/core/Json.hpp>
+#include <openrct2/core/Path.hpp>
 #include <openrct2/drawing/Text.h>
 #include <openrct2/localisation/Formatter.h>
 #include <openrct2/platform/Platform.h>
@@ -54,8 +58,6 @@ namespace OpenRCT2::Ui::Windows
 
 #pragma endregion
 
-    static void WindowTrackDeletePromptOpen(TrackDesignFileRef* tdFileRef);
-
     class TrackDesignManageWindow final : public Window
     {
     private:
@@ -97,7 +99,7 @@ namespace OpenRCT2::Ui::Windows
                         _trackDesignFileReference->name.c_str(), kTrackDesignNameMaxLength);
                     break;
                 case WIDX_DELETE:
-                    WindowTrackDeletePromptOpen(_trackDesignFileReference);
+                    TrackDeletePromptOpen(_trackDesignFileReference);
                     break;
             }
         }
@@ -140,6 +142,42 @@ namespace OpenRCT2::Ui::Windows
         }
     };
 
+    // Track packs get downloaded again from time to time. Deleted designs are listed in this file so that
+    // importing a pack does not bring them back.
+    static void RememberDeletedTrackDesign(u8string name)
+    {
+        // Older sorting added a "001 " style rank to file names; the list matches the original name.
+        if (name.size() > 4 && std::isdigit(static_cast<unsigned char>(name[0]))
+            && std::isdigit(static_cast<unsigned char>(name[1])) && std::isdigit(static_cast<unsigned char>(name[2]))
+            && name[3] == ' ')
+        {
+            name = name.substr(4);
+        }
+        try
+        {
+            const auto& env = GetContext()->GetPlatformEnvironment();
+            const auto path = Path::Combine(env.GetDirectoryPath(DirBase::user, DirId::trackDesigns), u8"_deleted_tracks.json");
+            json_t root = json_t::object();
+            if (File::Exists(path))
+                root = Json::ReadFromFile(path);
+            if (!root.is_object())
+                root = json_t::object();
+            if (!root.contains("names") || !root["names"].is_array())
+                root["names"] = json_t::array();
+            for (const auto& existing : root["names"])
+            {
+                if (existing.is_string() && existing.get<std::string>() == name)
+                    return;
+            }
+            root["names"].push_back(name);
+            Json::WriteToFile(path, root, 2);
+        }
+        catch (const std::exception&)
+        {
+            // The design is already deleted; failing to note it only means a later pack import may bring it back.
+        }
+    }
+
     class TrackDeletePromptWindow final : public Window
     {
     private:
@@ -168,9 +206,11 @@ namespace OpenRCT2::Ui::Windows
                 case WIDX_PROMPT_DELETE:
                     // tdPath has to be saved before window is closed, as that would blank it out.
                     auto tdPath = _trackDesignFileReference->path;
+                    auto tdName = _trackDesignFileReference->name;
                     close();
                     if (TrackRepositoryDelete(tdPath))
                     {
+                        RememberDeletedTrackDesign(tdName);
                         auto* windowMgr = GetWindowManager();
                         windowMgr->CloseByClass(WindowClass::manageTrackDesign);
                         WindowTrackDesignListReloadTracks();
@@ -222,7 +262,7 @@ namespace OpenRCT2::Ui::Windows
      *
      *  rct2: 0x006D35CD
      */
-    static void WindowTrackDeletePromptOpen(TrackDesignFileRef* tdFileRef)
+    void TrackDeletePromptOpen(TrackDesignFileRef* tdFileRef)
     {
         auto* windowMgr = GetWindowManager();
         windowMgr->CloseByClass(WindowClass::trackDeletePrompt);

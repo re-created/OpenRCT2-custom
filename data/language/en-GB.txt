@@ -3894,3 +3894,10 @@ STR_7908    :Money (Ride Fees)
 STR_7909    :Food (Ride Fees)
 STR_7910    :Coasters (Ride Fees)
 STR_7911    :Best Ride (Ride Fees)
+STR_7912    :Sort: Guest bonus
+STR_7913    :Sort: Excitement
+STR_7914    :Sort: Length
+STR_7915    :Sort: Area
+STR_7916    :Click to change the order. Guest bonus: designs of 600m with excitement 6.00 or more first, smallest first; the rest by excitement. Excitement leaves out the bonus for scenery saved with the design.
+STR_7917    :Delete
+STR_7918    :Delete this track design file

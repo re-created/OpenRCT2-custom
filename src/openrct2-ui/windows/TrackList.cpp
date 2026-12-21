@@ -7,6 +7,8 @@
  * OpenRCT2 is licensed under the GNU General Public License version 3.
  *****************************************************************************/
 
+#include <algorithm>
+#include <cstdio>
 #include <openrct2-ui/interface/Widget.h>
 #include <openrct2-ui/interface/Window.h>
 #include <openrct2-ui/ride/Construction.h>
@@ -14,6 +16,7 @@
 #include <openrct2/Context.h>
 #include <openrct2/GameState.h>
 #include <openrct2/OpenRCT2.h>
+#include <openrct2/PlatformEnvironment.h>
 #include <openrct2/SpriteIds.h>
 #include <openrct2/audio/Audio.h>
 #include <openrct2/config/Config.h>
@@ -30,10 +33,14 @@
 #include <openrct2/localisation/Formatting.h>
 #include <openrct2/ride/RideConstruction.h>
 #include <openrct2/ride/RideData.h>
+#include <openrct2/ride/TrackData.h>
 #include <openrct2/ride/TrackDesign.h>
 #include <openrct2/ride/TrackDesignRepository.h>
+#include <openrct2/ride/ted/TrackElementDescriptor.h>
 #include <openrct2/ui/WindowManager.h>
 #include <openrct2/windows/Intent.h>
+#include <openrct2/world/Map.h>
+#include <unordered_map>
 #include <vector>
 
 using namespace OpenRCT2::Drawing;
@@ -41,7 +48,7 @@ using namespace OpenRCT2::Drawing;
 namespace OpenRCT2::Ui::Windows
 {
     static constexpr StringId kWindowTitle = STR_SELECT_DESIGN;
-    static constexpr ScreenSize kWindowSize = { 600, 441 };
+    static constexpr ScreenSize kWindowSize = { 700, 441 };
     static constexpr int32_t kDebugPathHeight = 12;
     static constexpr int32_t kRotateAndSceneryButtonSize = 24;
     static constexpr int32_t kWindowPadding = 5;
@@ -58,6 +65,8 @@ namespace OpenRCT2::Ui::Windows
         WIDX_TRACK_PREVIEW,
         WIDX_ROTATE,
         WIDX_TOGGLE_SCENERY,
+        WIDX_SORT,
+        WIDX_DELETE,
     };
 
     VALIDATE_GLOBAL_WIDX(WC_TRACK_DESIGN_LIST, WIDX_ROTATE);
@@ -66,17 +75,144 @@ namespace OpenRCT2::Ui::Windows
     static constexpr auto kFlatBtnSize = ScreenSize{kRotateAndSceneryButtonSize, kRotateAndSceneryButtonSize};
     static constexpr auto _trackListWidgets = makeWidgets(
         makeWindowShim(kWindowTitle, kWindowSize),
-        makeWidget({  4,  18}, {218,  13},   WidgetType::tableHeader,  WindowColour::primary, STR_SELECT_OTHER_RIDE                                       ),
-        makeWidget({  4,  32}, {124,  13},   WidgetType::textBox,      WindowColour::secondary                                                            ),
-        makeWidget({130,  32}, { 92,  13},   WidgetType::button,       WindowColour::primary, STR_OBJECT_SEARCH_CLEAR                                     ),
-        makeWidget({  4,  46}, {218, 381},   WidgetType::scroll,       WindowColour::primary, SCROLL_VERTICAL,         STR_CLICK_ON_DESIGN_TO_BUILD_IT_TIP),
-        makeWidget({224,  18}, {372, 219},   WidgetType::flatBtn,      WindowColour::primary                                                              ),
-        makeWidget({572, 405}, kFlatBtnSize, WidgetType::flatBtn,      WindowColour::primary, ImageId(SPR_ROTATE_ARROW),        STR_ROTATE_90_TIP                  ),
-        makeWidget({572, 381}, kFlatBtnSize, WidgetType::flatBtn,      WindowColour::primary, ImageId(SPR_SCENERY),             STR_TOGGLE_SCENERY_TIP             )
+        makeWidget({  4,  18}, {318,  13},   WidgetType::tableHeader,  WindowColour::primary, STR_SELECT_OTHER_RIDE                                       ),
+        makeWidget({  4,  32}, {224,  13},   WidgetType::textBox,      WindowColour::secondary                                                            ),
+        makeWidget({230,  32}, { 92,  13},   WidgetType::button,       WindowColour::primary, STR_OBJECT_SEARCH_CLEAR                                     ),
+        makeWidget({  4,  60}, {318, 367},   WidgetType::scroll,       WindowColour::primary, SCROLL_VERTICAL,         STR_CLICK_ON_DESIGN_TO_BUILD_IT_TIP),
+        makeWidget({324,  18}, {372, 219},   WidgetType::flatBtn,      WindowColour::primary                                                              ),
+        makeWidget({672, 405}, kFlatBtnSize, WidgetType::flatBtn,      WindowColour::primary, ImageId(SPR_ROTATE_ARROW),        STR_ROTATE_90_TIP                  ),
+        makeWidget({672, 381}, kFlatBtnSize, WidgetType::flatBtn,      WindowColour::primary, ImageId(SPR_SCENERY),             STR_TOGGLE_SCENERY_TIP             ),
+        makeWidget({  4,  46}, {318,  13},   WidgetType::button,       WindowColour::primary, STR_TRACK_LIST_SORT_DEFAULT,      STR_TRACK_LIST_SORT_TIP            ),
+        makeWidget({590, 405}, { 80,  24},   WidgetType::button,       WindowColour::primary, STR_TRACK_LIST_DELETE,            STR_TRACK_LIST_DELETE_TIP          )
     );
     // clang-format on
 
     constexpr uint16_t kTrackDesignIndexUnloaded = UINT16_MAX;
+
+    // Ride type missions ("build a coaster at least 1,000m long with excitement 7.00") and the guest limit bonus both
+    // depend on a design's length, excitement and footprint, but the list only shows names. These are worked out once
+    // per file and kept for the session so the list can show them and be sorted by them.
+    enum class TrackListSortMode : uint8_t
+    {
+        guestBonus,
+        excitement,
+        length,
+        area,
+        count
+    };
+
+    static constexpr StringId kTrackListSortModeStringIds[] = {
+        STR_TRACK_LIST_SORT_DEFAULT,
+        STR_TRACK_LIST_SORT_EXCITEMENT,
+        STR_TRACK_LIST_SORT_LENGTH,
+        STR_TRACK_LIST_SORT_AREA,
+    };
+
+    static TrackListSortMode _trackListSortMode = TrackListSortMode::guestBonus;
+
+    struct TrackDesignListMetrics
+    {
+        bool valid{};
+        // Excitement without the bonus for scenery saved with the design, as the scenery is usually not built.
+        int32_t excitement{};
+        uint16_t length{};
+        uint16_t sizeX{};
+        uint16_t sizeY{};
+        bool guestBonusRideType{};
+    };
+
+    static std::unordered_map<u8string, TrackDesignListMetrics> _trackDesignListMetricsCache;
+
+    // Same rule as ride_ratings_get_scenery_score: small and large scenery within 5 tiles of the station start.
+    static int32_t GetSavedSceneryExcitementBonus(const TrackDesign& td, const CoordsXY& stationStart)
+    {
+        const auto& rtd = GetRideTypeDescriptor(td.trackAndVehicle.rtdIndex);
+        int32_t modifier = 0;
+        for (const auto& m : rtd.RatingsData.Modifiers)
+        {
+            if (m.type == RatingsModifierType::bonusScenery)
+            {
+                modifier = m.excitement;
+                break;
+            }
+        }
+        if (modifier == 0)
+            return 0;
+
+        const auto stationTile = TileCoordsXY(stationStart);
+        int32_t numSceneryItems = 0;
+        for (const auto& scenery : td.sceneryElements)
+        {
+            const auto type = scenery.sceneryObject.GetType();
+            if (type != ObjectType::smallScenery && type != ObjectType::largeScenery)
+                continue;
+            const auto tile = TileCoordsXY(CoordsXY{ scenery.loc.x, scenery.loc.y });
+            if (std::abs(tile.x - stationTile.x) <= 5 && std::abs(tile.y - stationTile.y) <= 5)
+                numSceneryItems++;
+        }
+        return (std::min(numSceneryItems, 47) * 5 * modifier) >> 16;
+    }
+
+    static TrackDesignListMetrics CalculateTrackDesignListMetrics(const u8string& path)
+    {
+        TrackDesignListMetrics metrics{};
+        auto td = TrackDesignImport(path.c_str());
+        if (td == nullptr)
+            return metrics;
+
+        metrics.valid = true;
+        metrics.length = td->statistics.rideLength;
+        const auto& rtd = GetRideTypeDescriptor(td->trackAndVehicle.rtdIndex);
+        metrics.guestBonusRideType = rtd.flags.has(RtdFlag::hasTrack) && rtd.flags.has(RtdFlag::hasDataLogging);
+
+        // The space stored in the file is often wrong (1x1 for many designs), so follow the pieces the same way
+        // placing a design does and take the tiles they cover.
+        CoordsXY pos{};
+        int32_t rotation = 0;
+        CoordsXY minPos{}, maxPos{};
+        std::optional<CoordsXY> stationStart;
+        auto include = [&](const CoordsXY& c) {
+            minPos = { std::min(minPos.x, c.x), std::min(minPos.y, c.y) };
+            maxPos = { std::max(maxPos.x, c.x), std::max(maxPos.y, c.y) };
+        };
+        for (const auto& element : td->trackElements)
+        {
+            const auto& ted = TrackMetadata::GetTrackElementDescriptor(element.type);
+            if (!stationStart.has_value()
+                && (element.type == TrackElemType::beginStation || element.type == TrackElemType::middleStation
+                    || element.type == TrackElemType::endStation))
+            {
+                stationStart = pos;
+            }
+            include(pos);
+            for (uint8_t i = 0; i < ted.sequenceData.numSequences; i++)
+            {
+                const auto& clearance = ted.sequenceData.sequences[i].clearance;
+                include(
+                    pos + CoordsXY{ static_cast<int32_t>(clearance.x), static_cast<int32_t>(clearance.y) }.rotate(rotation));
+            }
+            const auto& coords = ted.coordinates;
+            pos += CoordsXY{ static_cast<int32_t>(coords.x), static_cast<int32_t>(coords.y) }.rotate(rotation);
+            rotation = (rotation + coords.rotationEnd - coords.rotationBegin) & 3;
+            if (coords.rotationEnd & (1 << 2))
+                rotation |= (1 << 2);
+            else
+                pos += CoordsDirectionDelta[rotation & 3];
+        }
+        for (const auto& entrance : td->entranceElements)
+        {
+            include(TileCoordsXY{ entrance.location.x, entrance.location.y }.toCoordsXY());
+        }
+        if (!td->trackElements.empty())
+        {
+            metrics.sizeX = static_cast<uint16_t>((maxPos.x - minPos.x) / kCoordsXYStep + 1);
+            metrics.sizeY = static_cast<uint16_t>((maxPos.y - minPos.y) / kCoordsXYStep + 1);
+        }
+
+        const int32_t bonus = stationStart.has_value() ? GetSavedSceneryExcitementBonus(*td, *stationStart) : 0;
+        metrics.excitement = std::max(0, static_cast<int32_t>(td->statistics.ratings.excitement) - bonus);
+        return metrics;
+    }
 
     RideSelection _window_track_list_item;
 
@@ -93,6 +229,61 @@ namespace OpenRCT2::Ui::Windows
         bool _reloadTrackDesigns;
         u8string _windowTitle;
 
+        const TrackDesignListMetrics& getMetrics(uint16_t trackIndex)
+        {
+            const auto& path = _trackDesigns[trackIndex].path;
+            auto it = _trackDesignListMetricsCache.find(path);
+            if (it == _trackDesignListMetricsCache.end())
+                it = _trackDesignListMetricsCache.emplace(path, CalculateTrackDesignListMetrics(path)).first;
+            return it->second;
+        }
+
+        void sortList()
+        {
+            for (uint16_t i = 0; i < _trackDesigns.size(); i++)
+                getMetrics(i);
+
+            auto byName = [this](uint16_t a, uint16_t b) {
+                return String::compare(_trackDesigns[a].name, _trackDesigns[b].name, true) < 0;
+            };
+            std::stable_sort(_filteredTrackIds.begin(), _filteredTrackIds.end(), [&](uint16_t a, uint16_t b) {
+                const auto& ma = getMetrics(a);
+                const auto& mb = getMetrics(b);
+                switch (_trackListSortMode)
+                {
+                    case TrackListSortMode::excitement:
+                        if (ma.excitement != mb.excitement)
+                            return ma.excitement > mb.excitement;
+                        break;
+                    case TrackListSortMode::length:
+                        if (ma.length != mb.length)
+                            return ma.length > mb.length;
+                        break;
+                    case TrackListSortMode::area:
+                        if (ma.sizeX * ma.sizeY != mb.sizeX * mb.sizeY)
+                            return ma.sizeX * ma.sizeY < mb.sizeX * mb.sizeY;
+                        break;
+                    default:
+                    {
+                        // Designs that count towards the guest limit bonus (600m and excitement 6.00) come first,
+                        // smallest first since they all earn the same bonus; the rest follow by excitement.
+                        auto qualifies = [](const TrackDesignListMetrics& m) {
+                            return m.guestBonusRideType && m.length >= 600 && m.excitement >= 600;
+                        };
+                        const bool qa = qualifies(ma), qb = qualifies(mb);
+                        if (qa != qb)
+                            return qa;
+                        if (qa && ma.sizeX * ma.sizeY != mb.sizeX * mb.sizeY)
+                            return ma.sizeX * ma.sizeY < mb.sizeX * mb.sizeY;
+                        if (ma.excitement != mb.excitement)
+                            return ma.excitement > mb.excitement;
+                        break;
+                    }
+                }
+                return byName(a, b);
+            });
+        }
+
         void filterList()
         {
             _filteredTrackIds.clear();
@@ -103,6 +294,7 @@ namespace OpenRCT2::Ui::Windows
                 for (uint16_t i = 0; i < _trackDesigns.size(); i++)
                     _filteredTrackIds.push_back(i);
 
+                sortList();
                 return;
             }
 
@@ -118,6 +310,8 @@ namespace OpenRCT2::Ui::Windows
                     _filteredTrackIds.push_back(i);
                 }
             }
+
+            sortList();
 
             // Ensure that the selected item is still in the list.
             if (static_cast<size_t>(selectedListItem) >= _filteredTrackIds.size())
@@ -315,6 +509,20 @@ namespace OpenRCT2::Ui::Windows
                 case WIDX_FILTER_STRING:
                     WindowStartTextbox(*this, widgetIndex, _filterString, sizeof(_filterString));
                     break;
+                case WIDX_SORT:
+                    _trackListSortMode = static_cast<TrackListSortMode>(
+                        (EnumValue(_trackListSortMode) + 1) % EnumValue(TrackListSortMode::count));
+                    filterList();
+                    scrolls->contentOffsetY = 0;
+                    invalidate();
+                    break;
+                case WIDX_DELETE:
+                {
+                    const int32_t listIndex = selectedListItem - 1;
+                    if (listIndex >= 0 && static_cast<size_t>(listIndex) < _filteredTrackIds.size())
+                        TrackDeletePromptOpen(&_trackDesigns[_filteredTrackIds[listIndex]]);
+                    break;
+                }
                 case WIDX_FILTER_CLEAR:
                     // Keep the highlighted item selected
                     if (gLegacyScene == LegacyScene::trackDesignsManager)
@@ -421,6 +629,9 @@ namespace OpenRCT2::Ui::Windows
             setWidgetPressed(WIDX_TRACK_PREVIEW, showPreview);
             setWidgetDisabled(WIDX_TRACK_PREVIEW, !showPreview);
 
+            widgets[WIDX_SORT].text = kTrackListSortModeStringIds[EnumValue(_trackListSortMode)];
+            widgets[WIDX_DELETE].setVisible(showPreview && gLegacyScene != LegacyScene::trackDesignsManager);
+
             widgets[WIDX_ROTATE].setVisible(showPreview);
             widgets[WIDX_TOGGLE_SCENERY].setVisible(showPreview);
             if (showPreview)
@@ -434,6 +645,8 @@ namespace OpenRCT2::Ui::Windows
             widgets[WIDX_ROTATE].top = widgets[WIDX_ROTATE].bottom - kRotateAndSceneryButtonSize;
             widgets[WIDX_TOGGLE_SCENERY].bottom = widgets[WIDX_ROTATE].top;
             widgets[WIDX_TOGGLE_SCENERY].top = widgets[WIDX_TOGGLE_SCENERY].bottom - kRotateAndSceneryButtonSize;
+            widgets[WIDX_DELETE].bottom = widgets[WIDX_ROTATE].bottom;
+            widgets[WIDX_DELETE].top = widgets[WIDX_ROTATE].top;
         }
 
         void onUpdate() override
@@ -732,11 +945,27 @@ namespace OpenRCT2::Ui::Windows
                         stringId = STR_BLACK_STRING;
                     }
 
-                    // Draw track name
+                    // Name on the left, then excitement, length and footprint so they can be compared without
+                    // opening each design.
+                    constexpr int32_t kMetricsWidth = 118;
+                    const int32_t listWidth = widgets[WIDX_TRACK_LIST].width() - kScrollBarWidth;
                     auto ft = Formatter();
                     ft.Add<StringId>(STR_TRACK_LIST_NAME_FORMAT);
                     ft.Add<const utf8*>(_trackDesigns[i].name.c_str());
-                    drawText(rt, screenCoords - ScreenCoordsXY{ 0, 1 }, stringId, ft);
+                    drawTextEllipsised(rt, screenCoords - ScreenCoordsXY{ 0, 1 }, listWidth - kMetricsWidth - 4, stringId, ft);
+
+                    const auto& metrics = getMetrics(i);
+                    if (metrics.valid)
+                    {
+                        char metricsText[64];
+                        std::snprintf(
+                            metricsText, sizeof(metricsText), "%d.%02d  %um  %ux%u", metrics.excitement / 100,
+                            metrics.excitement % 100, metrics.length, metrics.sizeX, metrics.sizeY);
+                        auto ftMetrics = Formatter();
+                        ftMetrics.Add<StringId>(STR_STRING);
+                        ftMetrics.Add<const utf8*>(metricsText);
+                        drawText(rt, ScreenCoordsXY{ listWidth - kMetricsWidth, screenCoords.y - 1 }, stringId, ftMetrics);
+                    }
                 }
 
                 screenCoords.y += kScrollableRowHeight;
