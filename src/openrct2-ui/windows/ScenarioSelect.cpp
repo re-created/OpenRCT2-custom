@@ -106,7 +106,8 @@ namespace OpenRCT2::Ui::Windows
         WIDX_TAB10,
         WIDX_TAB11,
         WIDX_TAB12,
-        WIDX_SCENARIOLIST
+        WIDX_SCENARIOLIST,
+        WIDX_QUICK_DELETE,
     };
 
     // Tabs group scenarios by what the objective asks for rather than by source game,
@@ -191,7 +192,8 @@ namespace OpenRCT2::Ui::Windows
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 9) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 10
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 10) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 11
         Widgets::Tab({ 3, kTabsStart + (kTabHeight * 11) }, { kTabWidth, kTabHeight }, SPR_G2_SIDEWAYS_TAB), // tab 12
-        makeWidget({ kTabWidth + 3, kWidgetsStart + 1 }, { kWindowSize.width - kPreviewPaneWidthRegular, 362 }, WidgetType::scroll, WindowColour::secondary, SCROLL_VERTICAL    ) // level list
+        makeWidget({ kTabWidth + 3, kWidgetsStart + 1 }, { kWindowSize.width - kPreviewPaneWidthRegular, 362 }, WidgetType::scroll, WindowColour::secondary, SCROLL_VERTICAL    ), // level list
+        makeWidget({ kWindowSize.width - 29, kWindowSize.height - 29 }, { 24, 24 }, WidgetType::flatBtn, WindowColour::secondary, ImageId(SPR_DEMOLISH), STR_SCENARIO_SELECT_QUICK_DELETE_TIP)
     );
     // clang-format on
 
@@ -199,6 +201,9 @@ namespace OpenRCT2::Ui::Windows
     {
     private:
         bool _showLockedInformation = false;
+        // Packs bring in scenarios the player does not want to keep. In this mode a click on a scenario deletes its
+        // file straight away instead of starting it, like the quick demolish mode of the ride list.
+        bool _quickDeleteMode = false;
         std::function<void(std::string_view)> _callback;
         std::vector<ScenarioListItem> _listItems;
         const ScenarioIndexEntry* _highlightedScenario = nullptr;
@@ -237,6 +242,11 @@ namespace OpenRCT2::Ui::Windows
             if (widgetIndex == WIDX_CLOSE)
             {
                 close();
+            }
+            else if (widgetIndex == WIDX_QUICK_DELETE)
+            {
+                _quickDeleteMode = !_quickDeleteMode;
+                invalidate();
             }
         }
 
@@ -505,6 +515,12 @@ namespace OpenRCT2::Ui::Windows
             const int32_t bottomMargin = Config::Get().general.debuggingTools ? 17 : 5;
             widgets[WIDX_SCENARIOLIST].right = width - GetPreviewPaneWidth() - 2 * kPadding;
             widgets[WIDX_SCENARIOLIST].bottom = height - bottomMargin;
+
+            widgets[WIDX_QUICK_DELETE].left = width - 29;
+            widgets[WIDX_QUICK_DELETE].right = width - 6;
+            widgets[WIDX_QUICK_DELETE].bottom = height - bottomMargin;
+            widgets[WIDX_QUICK_DELETE].top = widgets[WIDX_QUICK_DELETE].bottom - 23;
+            setWidgetPressed(WIDX_QUICK_DELETE, _quickDeleteMode);
         }
 
         ScreenSize onScrollGetSize(int32_t scrollIndex) override
@@ -590,6 +606,11 @@ namespace OpenRCT2::Ui::Windows
                         break;
                     case ListItemType::scenario:
                         mutableScreenCoords.y -= scenarioItemHeight;
+                        if (mutableScreenCoords.y < 0 && _quickDeleteMode)
+                        {
+                            quickDelete(listItem.scenario.scenario->Path);
+                            return;
+                        }
                         if (mutableScreenCoords.y < 0 && !listItem.scenario.is_locked)
                         {
                             OpenRCT2::Audio::Play(Audio::SoundId::click1, 0, windowPos.x + (width / 2));
@@ -662,6 +683,8 @@ namespace OpenRCT2::Ui::Windows
                         // Draw scenario name
                         StringId format = isDisabled ? static_cast<StringId>(STR_STRINGID)
                                                      : (isHighlighted ? highlighted_format : unhighlighted_format);
+                        if (_quickDeleteMode)
+                            format = isHighlighted ? STR_LIGHTPINK_STRINGID : STR_RED_STRINGID;
                         auto ft = Formatter();
                         ft.Add<StringId>(STR_STRING);
                         ft.Add<const char*>(scenario->Name.c_str());
@@ -703,6 +726,29 @@ namespace OpenRCT2::Ui::Windows
         }
 
     private:
+        void quickDelete(u8string path)
+        {
+            // The preview is read in the background; an open file cannot be deleted on Windows.
+            if (_previewLoadJob.isValid())
+                _previewLoadJob.cancel();
+            _preview = {};
+            _highlightedScenario = nullptr;
+
+            if (!ScenarioRepositoryDelete(path.c_str()))
+            {
+                ContextShowError(STR_SCENARIO_SELECT_CANT_DELETE, STR_FILE_IS_WRITE_PROTECTED_OR_LOCKED, {});
+            }
+            else
+            {
+                OpenRCT2::Audio::Play(Audio::SoundId::click1, 0, windowPos.x + (width / 2));
+            }
+
+            // Deleting invalidates the entries the list points to, so rebuild it now. The scroll position is kept so
+            // the next scenario moves up under the cursor.
+            initialiseListItems();
+            invalidate();
+        }
+
         void updatePressedTab()
         {
             widgetSetPressedExclusive(

@@ -103,6 +103,11 @@ struct IScenarioRepository
     virtual const ScenarioIndexEntry* GetByPath(const utf8* path) const = 0;
 
     virtual bool TryRecordHighscore(int32_t language, const utf8* scenarioFileName, money64 companyValue, const utf8* name) = 0;
+
+    /**
+     * Deletes the scenario file and drops it from the list. Pointers to entries obtained earlier are no longer valid.
+     */
+    virtual bool Delete(const utf8* path) = 0;
 };
 
 [[nodiscard]] std::unique_ptr<IScenarioRepository> CreateScenarioRepository(OpenRCT2::IPlatformEnvironment& env);
@@ -111,4 +116,5 @@ struct IScenarioRepository
 void ScenarioRepositoryScan();
 [[nodiscard]] size_t ScenarioRepositoryGetCount();
 [[nodiscard]] const ScenarioIndexEntry* ScenarioRepositoryGetByIndex(size_t index);
+bool ScenarioRepositoryDelete(const utf8* path);
 [[nodiscard]] bool ScenarioRepositoryTryRecordHighscore(const utf8* scenarioFileName, money64 companyValue, const utf8* name);

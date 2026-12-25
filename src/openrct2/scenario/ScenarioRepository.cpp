@@ -30,6 +30,7 @@
 #include "ScenarioCategory.h"
 #include "ScenarioSources.h"
 
+#include <algorithm>
 #include <memory>
 #include <string>
 #include <vector>
@@ -366,6 +367,19 @@ public:
             }
         }
         return nullptr;
+    }
+
+    bool Delete(const utf8* path) override
+    {
+        auto it = std::find_if(
+            _scenarios.begin(), _scenarios.end(), [path](const ScenarioIndexEntry& s) { return Path::Equals(path, s.Path); });
+        if (it == _scenarios.end())
+            return false;
+        if (!File::Delete(path))
+            return false;
+        // The index file is left alone; it no longer matches the folder, so it is rebuilt on the next scan.
+        _scenarios.erase(it);
+        return true;
     }
 
     const ScenarioIndexEntry* GetByPath(const utf8* path) const override
@@ -740,6 +754,12 @@ const ScenarioIndexEntry* ScenarioRepositoryGetByIndex(size_t index)
 {
     IScenarioRepository* repo = GetScenarioRepository();
     return repo->GetByIndex(index);
+}
+
+bool ScenarioRepositoryDelete(const utf8* path)
+{
+    IScenarioRepository* repo = GetScenarioRepository();
+    return repo->Delete(path);
 }
 
 bool ScenarioRepositoryTryRecordHighscore(const utf8* scenarioFileName, money64 companyValue, const utf8* name)

@@ -227,6 +227,10 @@ namespace OpenRCT2::Ui::Windows
         TrackDesignPreviewBuffer _trackDesignPreviewPixels{};
         bool _selectedItemIsBeingUpdated;
         bool _reloadTrackDesigns;
+        // Weeding out a large downloaded pack one prompt at a time is slow, and the highlighted row follows the mouse,
+        // so moving towards the delete button can change which design gets deleted. In this mode a click on a row
+        // deletes that row straight away, like the quick demolish mode of the ride list.
+        bool _quickDeleteMode = false;
         u8string _windowTitle;
 
         const TrackDesignListMetrics& getMetrics(uint16_t trackIndex)
@@ -517,12 +521,9 @@ namespace OpenRCT2::Ui::Windows
                     invalidate();
                     break;
                 case WIDX_DELETE:
-                {
-                    const int32_t listIndex = selectedListItem - 1;
-                    if (listIndex >= 0 && static_cast<size_t>(listIndex) < _filteredTrackIds.size())
-                        TrackDeletePromptOpen(&_trackDesigns[_filteredTrackIds[listIndex]]);
+                    _quickDeleteMode = !_quickDeleteMode;
+                    invalidate();
                     break;
-                }
                 case WIDX_FILTER_CLEAR:
                     // Keep the highlighted item selected
                     if (gLegacyScene == LegacyScene::trackDesignsManager)
@@ -565,9 +566,47 @@ namespace OpenRCT2::Ui::Windows
                 int32_t i = getListItemFromPosition(screenCoords);
                 if (i != -1)
                 {
-                    selectFromList(i);
+                    if (_quickDeleteMode)
+                        quickDelete(i);
+                    else
+                        selectFromList(i);
                 }
             }
+        }
+
+        void quickDelete(int32_t listItem)
+        {
+            int32_t listIndex = listItem;
+            if (gLegacyScene != LegacyScene::trackDesignsManager)
+            {
+                // The first row builds a custom design, there is no file behind it.
+                if (listIndex == 0)
+                    return;
+                listIndex--;
+            }
+            if (listIndex < 0 || static_cast<size_t>(listIndex) >= _filteredTrackIds.size())
+                return;
+
+            // These windows keep a pointer into the list that is about to be reloaded.
+            auto* windowMgr = GetWindowManager();
+            windowMgr->CloseByClass(WindowClass::trackDeletePrompt);
+            windowMgr->CloseByClass(WindowClass::manageTrackDesign);
+
+            if (!TrackDesignDeleteFile(_trackDesigns[_filteredTrackIds[listIndex]]))
+            {
+                ContextShowError(STR_CANT_DELETE_TRACK_DESIGN, STR_FILE_IS_WRITE_PROTECTED_OR_LOCKED, {});
+                return;
+            }
+            Audio::Play(Audio::SoundId::click1, 0, windowPos.x + (width / 2));
+
+            // Reload now rather than on the next update, so that a quick second click lands on the row that has
+            // moved up under the cursor instead of the one just deleted. The scroll position is left as it is.
+            loadDesignsList(_window_track_list_item);
+            _loadedTrackDesignIndex = kTrackDesignIndexUnloaded;
+            const int32_t rowCount = static_cast<int32_t>(_filteredTrackIds.size())
+                + (gLegacyScene != LegacyScene::trackDesignsManager ? 1 : 0);
+            selectedListItem = std::min(listItem, rowCount - 1);
+            invalidate();
         }
 
         void onScrollMouseOver(const int32_t scrollIndex, const ScreenCoordsXY& screenCoords) override
@@ -631,6 +670,7 @@ namespace OpenRCT2::Ui::Windows
 
             widgets[WIDX_SORT].text = kTrackListSortModeStringIds[EnumValue(_trackListSortMode)];
             widgets[WIDX_DELETE].setVisible(showPreview && gLegacyScene != LegacyScene::trackDesignsManager);
+            setWidgetPressed(WIDX_DELETE, _quickDeleteMode);
 
             widgets[WIDX_ROTATE].setVisible(showPreview);
             widgets[WIDX_TOGGLE_SCENERY].setVisible(showPreview);
@@ -938,11 +978,11 @@ namespace OpenRCT2::Ui::Windows
                         Rectangle::filter(
                             rt, { screenCoords, { width, screenCoords.y + kScrollableRowHeight - 1 } },
                             FilterPaletteID::paletteDarken1);
-                        stringId = STR_WINDOW_COLOUR_2_STRINGID;
+                        stringId = _quickDeleteMode ? STR_LIGHTPINK_STRINGID : STR_WINDOW_COLOUR_2_STRINGID;
                     }
                     else
                     {
-                        stringId = STR_BLACK_STRING;
+                        stringId = _quickDeleteMode ? STR_RED_STRINGID : STR_BLACK_STRING;
                     }
 
                     // Name on the left, then excitement, length and footprint so they can be compared without

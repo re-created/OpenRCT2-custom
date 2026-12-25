@@ -3900,4 +3900,6 @@ STR_7914    :Sort: Length
 STR_7915    :Sort: Area
 STR_7916    :Click to change the order. Guest bonus: designs of 600m with excitement 6.00 or more first, smallest first; the rest by excitement. Excitement leaves out the bonus for scenery saved with the design.
 STR_7917    :Delete
-STR_7918    :Delete this track design file
+STR_7918    :While pressed, clicking a design in the list deletes its file immediately, without asking
+STR_7919    :While pressed, clicking a scenario deletes its file immediately, without asking
+STR_7920    :Can't delete scenario...

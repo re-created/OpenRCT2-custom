@@ -178,6 +178,16 @@ namespace OpenRCT2::Ui::Windows
         }
     }
 
+    bool TrackDesignDeleteFile(const TrackDesignFileRef& tdFileRef)
+    {
+        // The reference may point into a list that the delete reloads, so keep the name first.
+        auto tdName = tdFileRef.name;
+        if (!TrackRepositoryDelete(tdFileRef.path))
+            return false;
+        RememberDeletedTrackDesign(tdName);
+        return true;
+    }
+
     class TrackDeletePromptWindow final : public Window
     {
     private:
@@ -204,13 +214,11 @@ namespace OpenRCT2::Ui::Windows
                     close();
                     break;
                 case WIDX_PROMPT_DELETE:
-                    // tdPath has to be saved before window is closed, as that would blank it out.
-                    auto tdPath = _trackDesignFileReference->path;
-                    auto tdName = _trackDesignFileReference->name;
+                    // The reference has to be copied before the window is closed, as that would blank it out.
+                    auto tdFileRef = *_trackDesignFileReference;
                     close();
-                    if (TrackRepositoryDelete(tdPath))
+                    if (TrackDesignDeleteFile(tdFileRef))
                     {
-                        RememberDeletedTrackDesign(tdName);
                         auto* windowMgr = GetWindowManager();
                         windowMgr->CloseByClass(WindowClass::manageTrackDesign);
                         WindowTrackDesignListReloadTracks();

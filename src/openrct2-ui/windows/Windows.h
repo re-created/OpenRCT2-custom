@@ -375,6 +375,7 @@ namespace OpenRCT2::Ui::Windows
     // TrackDesignManage
     WindowBase* TrackManageOpen(TrackDesignFileRef* tdFileRef);
     void TrackDeletePromptOpen(TrackDesignFileRef* tdFileRef);
+    bool TrackDesignDeleteFile(const TrackDesignFileRef& tdFileRef);
 
     // TrackList
     // rct2: 0x00F635EE
