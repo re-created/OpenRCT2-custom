@@ -3903,3 +3903,12 @@ STR_7917    :Delete
 STR_7918    :While pressed, clicking a design in the list deletes its file immediately, without asking
 STR_7919    :While pressed, clicking a scenario deletes its file immediately, without asking
 STR_7920    :Can't delete scenario...
+STR_7921    :{WINDOW_COLOUR_2}Favourite food: {BLACK}{STRINGID}
+STR_7922    :{WINDOW_COLOUR_2}Favourite drink: {BLACK}{STRINGID}
+STR_7923    :Sweets
+STR_7924    :Meat and fast food
+STR_7925    :Salty snacks
+STR_7926    :Noodles and soup
+STR_7927    :Sweet
+STR_7928    :Sour
+STR_7929    :Bitter

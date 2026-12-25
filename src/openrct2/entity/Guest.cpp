@@ -44,6 +44,7 @@
 #include "../peep/RideUseSystem.h"
 #include "../ride/Ride.h"
 #include "../ride/RideData.h"
+#include "../ride/RideEntry.h"
 #include "../ride/RideManager.hpp"
 #include "../ride/ShopItem.h"
 #include "../ride/Station.h"
@@ -71,6 +72,7 @@
 #include <cassert>
 #include <functional>
 #include <iterator>
+#include <optional>
 #include <sfl/static_vector.hpp>
 #include <span>
 
@@ -1309,6 +1311,104 @@ namespace OpenRCT2
         return !getFoodOrDrinkFlags().isEmpty();
     }
 
+    static uint32_t GuestTasteHash(EntityId id)
+    {
+        // Spread consecutive ids so that guests arriving together do not all share a taste.
+        uint32_t h = static_cast<uint32_t>(id.ToUnderlying()) * 2654435761u;
+        return h ^ (h >> 15);
+    }
+
+    GuestFoodTaste Guest::getFoodTaste() const
+    {
+        return static_cast<GuestFoodTaste>((GuestTasteHash(id) >> 8) % EnumValue(GuestFoodTaste::count));
+    }
+
+    GuestDrinkTaste Guest::getDrinkTaste() const
+    {
+        return static_cast<GuestDrinkTaste>((GuestTasteHash(id) >> 20) % EnumValue(GuestDrinkTaste::count));
+    }
+
+    static std::optional<GuestFoodTaste> ShopItemFoodTaste(ShopItem item)
+    {
+        switch (item)
+        {
+            case ShopItem::iceCream:
+            case ShopItem::candyfloss:
+            case ShopItem::toffeeApple:
+            case ShopItem::doughnut:
+            case ShopItem::funnelCake:
+            case ShopItem::cookie:
+                return GuestFoodTaste::sweet;
+            case ShopItem::burger:
+            case ShopItem::hotDog:
+            case ShopItem::chicken:
+            case ShopItem::roastSausage:
+            case ShopItem::subSandwich:
+            case ShopItem::pizza:
+                return GuestFoodTaste::meat;
+            case ShopItem::chips:
+            case ShopItem::popcorn:
+            case ShopItem::pretzel:
+            case ShopItem::tentacle:
+                return GuestFoodTaste::salty;
+            case ShopItem::beefNoodles:
+            case ShopItem::friedRiceNoodles:
+            case ShopItem::wontonSoup:
+            case ShopItem::meatballSoup:
+                return GuestFoodTaste::noodles;
+            default:
+                return std::nullopt;
+        }
+    }
+
+    static std::optional<GuestDrinkTaste> ShopItemDrinkTaste(ShopItem item)
+    {
+        switch (item)
+        {
+            case ShopItem::drink:
+            case ShopItem::chocolate:
+            case ShopItem::sujeonggwa:
+                return GuestDrinkTaste::sweet;
+            case ShopItem::lemonade:
+            case ShopItem::fruitJuice:
+                return GuestDrinkTaste::sour;
+            case ShopItem::coffee:
+            case ShopItem::icedTea:
+                return GuestDrinkTaste::bitter;
+            default:
+                // Soybean milk stays outside every taste so it sells as it always did.
+                return std::nullopt;
+        }
+    }
+
+    int32_t Guest::getTasteMatch(ShopItem item) const
+    {
+        if (auto food = ShopItemFoodTaste(item))
+            return *food == getFoodTaste() ? 1 : -1;
+        if (auto drink = ShopItemDrinkTaste(item))
+            return *drink == getDrinkTaste() ? 1 : -1;
+        return 0;
+    }
+
+    int32_t Guest::getTasteMatch(const Ride& ride) const
+    {
+        const auto* rideEntry = ride.getRideEntry();
+        if (rideEntry == nullptr)
+            return 0;
+        int32_t best = 0;
+        bool any = false;
+        for (auto item : rideEntry->shop_item)
+        {
+            if (item == ShopItem::none)
+                continue;
+            const auto match = getTasteMatch(item);
+            if (!any || match > best)
+                best = match;
+            any = true;
+        }
+        return best;
+    }
+
     /**
      * To simplify check of NOT(0x12BA3C0 and 0x118F48)
      * returns 0 on no food.
@@ -1422,6 +1522,16 @@ namespace OpenRCT2
             return shopItemDescriptor.BaseValue;
     }
 
+    // Guests pay up to a quarter more for food or drink they like, and are happier with it.
+    static money64 getTasteAdjustedItemValue(
+        const Guest& guest, ShopItem shopItem, const ShopItemDescriptor& shopItemDescriptor)
+    {
+        money64 value = getItemValue(shopItemDescriptor);
+        if (guest.getTasteMatch(shopItem) > 0)
+            value += value / 4;
+        return value;
+    }
+
     /** Main logic to decide whether a peep should buy an item in question
      *
      * Also handles the purchase as well, so once it returns, the peep will have the
@@ -1514,7 +1624,7 @@ namespace OpenRCT2
                 }
             }
 
-            money64 itemValue = getItemValue(shopItemDescriptor);
+            money64 itemValue = getTasteAdjustedItemValue(guest, shopItem, shopItemDescriptor);
             if (itemValue < price)
             {
                 itemValue -= price;
@@ -1556,7 +1666,7 @@ namespace OpenRCT2
             }
 
             // reset itemValue for satisfaction calculation
-            itemValue = getItemValue(shopItemDescriptor);
+            itemValue = getTasteAdjustedItemValue(guest, shopItem, shopItemDescriptor);
             itemValue -= price;
             uint8_t satisfaction = 0;
             if (itemValue > -8)
@@ -2210,6 +2320,14 @@ namespace OpenRCT2
                 guest.choseNotToGoOnRide(ride, peepAtShop, true);
                 return false;
             }
+        }
+
+        // Walking past a stall that only sells food or drink of another taste, a guest sometimes just keeps going.
+        // A stall the guest set out for is not skipped, or a hungry guest could turn back at the counter.
+        if (peepAtShop && ride.id != guest.guestHeadingToRideId && guest.getTasteMatch(ride) < 0 && (ScenarioRand() & 3) == 0)
+        {
+            guest.choseNotToGoOnRide(ride, peepAtShop, true);
+            return false;
         }
 
         // Basic price checks
@@ -3175,6 +3293,9 @@ namespace OpenRCT2
             {
                 auto rideLocation = ride->getStation().start;
                 int32_t distance = abs(rideLocation.x - guest.x) + abs(rideLocation.y - guest.y);
+                // A hungry or thirsty guest walks up to twice as far for something they like.
+                if (guest.getTasteMatch(*ride) > 0)
+                    distance /= 2;
                 if (distance < closestRideDistance)
                 {
                     closestRide = ride;

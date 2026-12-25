@@ -197,7 +197,7 @@ namespace OpenRCT2::Ui::Windows
 
     static constexpr std::array _guestWindowPageSizes = {
         std::array{ ScreenSize{ 192, 159 }, ScreenSize{ 500, 450 } }, // WINDOW_GUEST_OVERVIEW
-        std::array{ ScreenSize{ 192, 180 }, ScreenSize{ 192, 180 } }, // WINDOW_GUEST_STATS
+        std::array{ ScreenSize{ 192, 204 }, ScreenSize{ 192, 204 } }, // WINDOW_GUEST_STATS
         std::array{ ScreenSize{ 192, 180 }, ScreenSize{ 500, 400 } }, // WINDOW_GUEST_RIDES
         std::array{ ScreenSize{ 210, 148 }, ScreenSize{ 210, 148 } }, // WINDOW_GUEST_FINANCE
         std::array{ ScreenSize{ 192, 159 }, ScreenSize{ 500, 450 } }, // WINDOW_GUEST_THOUGHTS
@@ -1200,6 +1200,30 @@ namespace OpenRCT2::Ui::Windows
                 auto ft = Formatter();
                 ft.Add<StringId>(_nauseaTolerances[nausea_tolerance]);
                 drawText(rt, screenCoords, STR_GUEST_STAT_NAUSEA_TOLERANCE, ft);
+            }
+
+            // Food and drink taste
+            {
+                static constexpr StringId kFoodTastes[] = {
+                    STR_GUEST_FOOD_TASTE_SWEET,
+                    STR_GUEST_FOOD_TASTE_MEAT,
+                    STR_GUEST_FOOD_TASTE_SALTY,
+                    STR_GUEST_FOOD_TASTE_NOODLES,
+                };
+                static constexpr StringId kDrinkTastes[] = {
+                    STR_GUEST_DRINK_TASTE_SWEET,
+                    STR_GUEST_DRINK_TASTE_SOUR,
+                    STR_GUEST_DRINK_TASTE_BITTER,
+                };
+                screenCoords.y += kListRowHeight;
+                auto ft = Formatter();
+                ft.Add<StringId>(kFoodTastes[EnumValue(peep->getFoodTaste())]);
+                drawText(rt, screenCoords, STR_GUEST_STAT_FOOD_TASTE, ft);
+
+                screenCoords.y += kListRowHeight;
+                ft = Formatter();
+                ft.Add<StringId>(kDrinkTastes[EnumValue(peep->getDrinkTaste())]);
+                drawText(rt, screenCoords, STR_GUEST_STAT_DRINK_TASTE, ft);
             }
         }
 
