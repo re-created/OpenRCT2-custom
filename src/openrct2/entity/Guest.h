@@ -286,27 +286,6 @@ namespace OpenRCT2
         none = 255,
     };
 
-    // Every guest likes one kind of food and one kind of drink. Without this only the distance to a stall matters,
-    // so the menu of a food court makes no difference to how much it sells.
-    enum class GuestFoodTaste : uint8_t
-    {
-        sweet,
-        meat,
-        salty,
-        noodles,
-        count,
-    };
-
-    enum class GuestDrinkTaste : uint8_t
-    {
-        sweet,
-        sour,
-        bitter,
-        count,
-    };
-
-    struct Ride;
-
     struct Guest : Peep
     {
         static constexpr auto kEntityType = EntityType::guest;
@@ -377,14 +356,6 @@ namespace OpenRCT2
         ShopItems getEmptyContainerFlags() const;
         bool hasDrink() const;
         bool hasFoodOrDrink() const;
-        // Worked out from the entity id, so it needs no room in the save and stays the same for a guest.
-        GuestFoodTaste getFoodTaste() const;
-        GuestDrinkTaste getDrinkTaste() const;
-        // 1 if the item is food or drink the guest likes, -1 if it is food or drink of another taste,
-        // 0 if it is neither or belongs to no taste (such as soybean milk).
-        int32_t getTasteMatch(ShopItem item) const;
-        // The best match over everything the shop sells.
-        int32_t getTasteMatch(const Ride& ride) const;
         bool hasEmptyContainer() const;
         void updateAnimationGroup();
         bool headingForRideOrParkExit() const;

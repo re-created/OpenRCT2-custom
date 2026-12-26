@@ -75,13 +75,6 @@ TEST_P(ReplayTests, RunReplay)
     auto testData = GetParam();
     auto replayFile = testData.filePath;
 
-    // The recorded replays come from upstream OpenRCT2. This fork changes guest behaviour on purpose (food and drink
-    // tastes), so the simulation no longer matches them.
-    if (!replayFile.empty())
-    {
-        GTEST_SKIP() << "Replays recorded with upstream guest behaviour";
-    }
-
     auto context = CreateContext();
     bool initialised = context->Initialise();
     ASSERT_TRUE(initialised);
