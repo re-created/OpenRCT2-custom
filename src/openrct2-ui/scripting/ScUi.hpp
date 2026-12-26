@@ -24,6 +24,7 @@
     #include <openrct2/Context.h>
     #include <openrct2/Input.h>
     #include <openrct2/interface/WindowTypes.h>
+    #include <openrct2/ride/Ride.h>
     #include <openrct2/scenario/ScenarioCategory.h>
     #include <openrct2/scenario/ScenarioRepository.h>
     #include <openrct2/scripting/ScriptEngine.h>
@@ -243,6 +244,22 @@ namespace OpenRCT2::Scripting
             std::string message = JSToStdString(ctx, argv[1]);
             Ui::Windows::ErrorOpen(title, message);
             return JS_UNDEFINED;
+        }
+
+        // Lets a plugin listing rides (breakdowns, reliability) take the player straight to the ride window,
+        // which plugins otherwise cannot open.
+        static JSValue openRideWindow(JSContext* ctx, JSValue thisVal, int argc, JSValue* argv)
+        {
+            int32_t rideIndex = -1;
+            if (argc < 1 || !JS_IsNumber(argv[0]) || JS_ToInt32(ctx, &rideIndex, argv[0]) != 0 || rideIndex < 0)
+            {
+                JS_ThrowTypeError(ctx, "Invalid ride id");
+                return JS_EXCEPTION;
+            }
+            auto* ride = GetRide(RideId::FromUnderlying(rideIndex));
+            if (ride == nullptr)
+                return JS_FALSE;
+            return JS_NewBool(ctx, Ui::Windows::RideMainOpen(*ride) != nullptr);
         }
 
         static JSValue showTextInput(JSContext* ctx, JSValue thisVal, int argc, JSValue* argv)
@@ -515,6 +532,7 @@ namespace OpenRCT2::Scripting
                 JS_CFUNC_DEF("closeAllWindows", 0, ScUi::closeAllWindows),
                 JS_CFUNC_DEF("getWindow", 1, ScUi::getWindow),
                 JS_CFUNC_DEF("showError", 2, ScUi::showError),
+                JS_CFUNC_DEF("openRideWindow", 1, ScUi::openRideWindow),
                 JS_CFUNC_DEF("showTextInput", 1, ScUi::showTextInput),
                 JS_CFUNC_DEF("showFileBrowse", 1, ScUi::showFileBrowse),
                 JS_CFUNC_DEF("showScenarioSelect", 1, ScUi::showScenarioSelect),
