@@ -978,11 +978,13 @@ namespace OpenRCT2::Ui::Windows
                         Rectangle::filter(
                             rt, { screenCoords, { width, screenCoords.y + kScrollableRowHeight - 1 } },
                             FilterPaletteID::paletteDarken1);
-                        stringId = _quickDeleteMode ? STR_LIGHTPINK_STRINGID : STR_WINDOW_COLOUR_2_STRINGID;
+                        stringId = _quickDeleteMode ? static_cast<StringId>(STR_LIGHTPINK_STRINGID)
+                                                    : static_cast<StringId>(STR_WINDOW_COLOUR_2_STRINGID);
                     }
                     else
                     {
-                        stringId = _quickDeleteMode ? STR_RED_STRINGID : STR_BLACK_STRING;
+                        stringId = _quickDeleteMode ? static_cast<StringId>(STR_RED_STRINGID)
+                                                    : static_cast<StringId>(STR_BLACK_STRING);
                     }
 
                     // Name on the left, then excitement, length and footprint so they can be compared without
