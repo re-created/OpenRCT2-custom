@@ -361,7 +361,8 @@ namespace OpenRCT2::Ui::Windows
             else
             {
                 if (_loadedTrackDesignIndex != kTrackDesignIndexUnloaded
-                    && (_loadedTrackDesign->gameStateData.flags.has(TrackDesignGameStateFlag::vehicleUnavailable)))
+                    && (_loadedTrackDesign->gameStateData.flags.has(TrackDesignGameStateFlag::vehicleUnavailable))
+                    && !TrackPlacePreferredVehicleFits(*_loadedTrackDesign))
                 {
                     ContextShowError(STR_THIS_DESIGN_WILL_BE_BUILT_WITH_AN_ALTERNATIVE_VEHICLE_TYPE, kStringIdNone, {});
                 }
@@ -425,6 +426,7 @@ namespace OpenRCT2::Ui::Windows
         TrackListWindow(const RideSelection item)
         {
             _window_track_list_item = item;
+            TrackPlaceSetPreferredVehicle(item.EntryIndex);
         }
 
         void onOpen() override
@@ -774,7 +776,7 @@ namespace OpenRCT2::Ui::Windows
 
             // Warnings
             if (_loadedTrackDesign->gameStateData.flags.has(TrackDesignGameStateFlag::vehicleUnavailable)
-                && gLegacyScene != LegacyScene::trackDesignsManager)
+                && gLegacyScene != LegacyScene::trackDesignsManager && !TrackPlacePreferredVehicleFits(*_loadedTrackDesign))
             {
                 // Vehicle design not available
                 drawTextEllipsised(rt, screenPos, 368, STR_VEHICLE_DESIGN_UNAVAILABLE, { TextAlignment::centre });

@@ -7,6 +7,7 @@
  * OpenRCT2 is licensed under the GNU General Public License version 3.
  *****************************************************************************/
 
+#include <algorithm>
 #include <openrct2-ui/UiContext.h>
 #include <openrct2-ui/input/InputManager.h>
 #include <openrct2-ui/interface/ViewportInteraction.h>
@@ -30,9 +31,11 @@
 #include <openrct2/interface/Viewport.h>
 #include <openrct2/interface/WidgetIndexGlobals.h>
 #include <openrct2/localisation/Formatter.h>
+#include <openrct2/object/ObjectManager.h>
 #include <openrct2/paint/VirtualFloor.h>
 #include <openrct2/ride/RideConstruction.h>
 #include <openrct2/ride/RideData.h>
+#include <openrct2/ride/RideEntry.h>
 #include <openrct2/ride/TrackData.h>
 #include <openrct2/ride/TrackDesign.h>
 #include <openrct2/ride/TrackDesignRepository.h>
@@ -779,6 +782,35 @@ namespace OpenRCT2::Ui::Windows
         }
     };
 
+    // The new ride window lets the player pick a vehicle (mine cars for the wooden coaster, say), but a design keeps the
+    // vehicle it was saved with. Picking mine cars and then a design built the design's own vehicle, or the ride type's
+    // default one when that is not available. A design is only track layout to the player here, so build it with the
+    // vehicle they picked whenever that vehicle runs on the design's ride type.
+    static ObjectEntryIndex _preferredVehicle = kObjectEntryIndexNull;
+
+    void TrackPlaceSetPreferredVehicle(ObjectEntryIndex rideEntryIndex)
+    {
+        _preferredVehicle = rideEntryIndex;
+    }
+
+    static Object* PreferredVehicleObjectFor(const TrackDesign& td)
+    {
+        if (_preferredVehicle == kObjectEntryIndexNull)
+            return nullptr;
+        const auto* rideEntry = GetRideEntryByIndex(_preferredVehicle);
+        if (rideEntry == nullptr)
+            return nullptr;
+        const auto rtd = td.trackAndVehicle.rtdIndex;
+        if (std::find(std::begin(rideEntry->ride_type), std::end(rideEntry->ride_type), rtd) == std::end(rideEntry->ride_type))
+            return nullptr;
+        return GetContext()->GetObjectManager().GetLoadedObject(ObjectType::ride, _preferredVehicle);
+    }
+
+    bool TrackPlacePreferredVehicleFits(const TrackDesign& td)
+    {
+        return PreferredVehicleObjectFor(td) != nullptr;
+    }
+
     WindowBase* TrackPlaceOpen(const TrackDesignFileRef* tdFileRef)
     {
         std::unique_ptr<TrackDesign> openTrackDesign = TrackDesignImport(tdFileRef->path.c_str());
@@ -786,6 +818,12 @@ namespace OpenRCT2::Ui::Windows
         if (openTrackDesign == nullptr)
         {
             return nullptr;
+        }
+
+        if (auto* vehicleObject = PreferredVehicleObjectFor(*openTrackDesign))
+        {
+            openTrackDesign->trackAndVehicle.vehicleObject = vehicleObject->GetDescriptor();
+            openTrackDesign->gameStateData.flags.unset(TrackDesignGameStateFlag::vehicleUnavailable);
         }
 
         auto* windowMgr = GetWindowManager();

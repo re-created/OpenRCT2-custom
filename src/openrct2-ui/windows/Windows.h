@@ -369,6 +369,8 @@ namespace OpenRCT2::Ui::Windows
 
     // TrackDesignPlace
     WindowBase* TrackPlaceOpen(const TrackDesignFileRef* tdFileRef);
+    void TrackPlaceSetPreferredVehicle(ObjectEntryIndex rideEntryIndex);
+    bool TrackPlacePreferredVehicleFits(const TrackDesign& td);
     void TrackPlaceClearProvisionalTemporarily();
     void TrackPlaceRestoreProvisional();
 
